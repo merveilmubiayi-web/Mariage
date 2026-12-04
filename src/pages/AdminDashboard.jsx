@@ -87,8 +87,8 @@ function ImageEditor({ event, onSaved }) {
 
   async function save() {
     const { error } = await supabase.from("events")
-      .update({ invitation_image: image, invitation_layout: null }).eq("id", event.id);
-    setMsg(error ? "Enregistrement impossible." : "Invitation originale enregistrée.");
+      .update({ invitation_image: image }).eq("id", event.id);
+    setMsg(error ? `Enregistrement impossible : ${error.message}` : "Invitation originale enregistrée.");
     if (!error) onSaved();
   }
 
