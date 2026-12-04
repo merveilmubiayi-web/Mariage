@@ -3,7 +3,6 @@ import { useNavigate } from "react-router-dom";
 import { supabase, EVENT_ID } from "../services/supabase.js";
 import { formatDateTime } from "../utils/formatDate.js";
 import InvitationCard from "../components/InvitationCard.jsx";
-import { DEFAULT_LAYOUT } from "../utils/composeInvitation.js";
 
 const LABELS = { valid: "Disponible", used: "Utilisée", revoked: "Désactivée" };
 const FIELDS = [
@@ -59,61 +58,56 @@ function EventForm({ event, onSaved }) {
 
 function ImageEditor({ event, onSaved }) {
   const [image, setImage] = useState(event.invitation_image);
-  const [layout, setLayout] = useState({ ...DEFAULT_LAYOUT, ...event.invitation_layout });
   const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+
   const preview = useMemo(
-    () => ({ ...event, invitation_image: image, invitation_layout: layout }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [image, layout, event.groom_name, event.bride_name, event.event_date, event.location]
+    () => ({ ...event, invitation_image: image }),
+    [image, event.groom_name, event.bride_name, event.event_date, event.location]
   );
 
   async function upload(e) {
-    const file = e.target.files[0];
+    const file = e.target.files?.[0];
     if (!file) return;
-    const ext = file.type.split("/")[1].replace("jpeg", "jpg");
-    const path = `${event.id}/${Date.now()}.${ext}`;
+    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type) || file.size > 5 * 1024 * 1024) {
+      setMsg("Choisissez une image PNG, JPEG ou WebP de 5 Mo maximum.");
+      e.target.value = "";
+      return;
+    }
+    setBusy(true);
+    const ext = file.type === "image/jpeg" ? "jpg" : file.type.split("/")[1];
+    const path = `${event.id}/invitation-originale-${Date.now()}.${ext}`;
     const bucket = supabase.storage.from("invitation-images");
     const { error } = await bucket.upload(path, file, { contentType: file.type });
-    if (error) return setMsg("Envoi impossible (PNG, JPEG ou WebP, 5 Mo maximum).");
+    setBusy(false);
+    if (error) return setMsg("Envoi impossible. Vérifiez le stockage invitation-images.");
     setImage(bucket.getPublicUrl(path).data.publicUrl);
-    setMsg("");
+    setMsg("Image envoyée. Cliquez sur « Enregistrer l'image » pour l'activer.");
   }
 
   async function save() {
     const { error } = await supabase.from("events")
-      .update({ invitation_image: image, invitation_layout: layout }).eq("id", event.id);
-    setMsg(error ? "Enregistrement impossible." : "Enregistré.");
+      .update({ invitation_image: image, invitation_layout: null }).eq("id", event.id);
+    setMsg(error ? "Enregistrement impossible." : "Invitation originale enregistrée.");
     if (!error) onSaved();
   }
 
-  const slider = (key, label, min, max) => (
-    <label>
-      {label} : {Math.round(layout[key] * 100)} %
-      <input type="range" min={min} max={max} value={Math.round(layout[key] * 100)}
-        onChange={(e) => setLayout({ ...layout, [key]: e.target.value / 100 })} />
-    </label>
-  );
-
   return (
     <div className="image-editor">
-      <div className="fields">
-        <label>Image d’invitation (PNG, JPEG ou WebP, 5 Mo max)
-          <input type="file" accept="image/png,image/jpeg,image/webp" onChange={upload} />
-        </label>
-        {slider("nameY", "Position du nom", 0, 100)}
-        {slider("qrY", "Position du QR code", 0, 100)}
-        {slider("qrSize", "Taille du QR code", 10, 60)}
-        <label>Couleur du nom
-          <input type="color" value={layout.textColor}
-            onChange={(e) => setLayout({ ...layout, textColor: e.target.value })} />
-        </label>
-      </div>
       <p>
-        <button type="button" onClick={save}>Enregistrer</button>{" "}
-        {image && <button type="button" onClick={() => setImage(null)}>Retirer l’image</button>}{" "}
-        <span role="status">{msg}</span>
+        Importez l'invitation complète fournie. Elle sera conservée telle quelle :
+        aucun nom, texte ou ornement ne sera déplacé ni recouvert. Le nom de chaque invité
+        et son QR code seront ajoutés dans un volet séparé sous l'invitation.
       </p>
-      <p>Aperçu avec un nom d’exemple (sans image, le visuel par défaut est utilisé) :</p>
+      <label>Invitation originale (PNG, JPEG ou WebP, 5 Mo maximum)
+        <input type="file" accept="image/png,image/jpeg,image/webp" onChange={upload} />
+      </label>
+      <p>
+        <button type="button" onClick={save} disabled={busy}>Enregistrer l'image</button>{" "}
+        {image && <button type="button" onClick={() => { setImage(null); setMsg("Image retirée. Enregistrez pour confirmer."); }}>Retirer l’image</button>}{" "}
+        <span role="status">{busy ? "Envoi en cours…" : msg}</span>
+      </p>
+      <p>Aperçu de l'invitation et du QR code personnel :</p>
       <div className="preview">
         <InvitationCard event={preview} guestName="Couple Exemple" token="apercu-apercu-apercu" bare />
       </div>
@@ -234,7 +228,7 @@ export default function AdminDashboard() {
         </section>
 
         <section>
-          <h2>Image d’invitation</h2>
+          <h2>Invitation originale</h2>
           <ImageEditor event={event} onSaved={load} />
         </section>
       </div>
